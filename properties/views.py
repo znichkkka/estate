@@ -1,3 +1,56 @@
+from django.db.models import QuerySet
+from django.core.paginator import Paginator
+from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 
-# Create your views here.
+from .forms import PropertyFilterForm
+from .models import Property, DealRequest
+
+
+def property_list(request: HttpRequest) -> HttpResponse:
+    properties: QuerySet[Property] = Property.objects.all()
+    form = PropertyFilterForm(request.GET)
+    if form.is_valid():
+        data = form.cleaned_data
+        if data['q']:
+            properties = properties.filter(title__icontains=data['q'])
+        if data['city']:
+            properties = properties.filter(city=data['city'])
+        if data['deal_type']:
+            properties = properties.filter(deal_type=data['deal_type'])
+    else:
+        properties = properties.none()
+
+    page_obj = Paginator(properties, 2).get_page(request.GET.get('page'))
+
+    return render(
+        request,
+        'properties/property_list.html',
+        context={'form': form, 'object_list': page_obj.object_list, 'page_obj': page_obj}
+    )
+
+
+def property_detail(request: HttpRequest, pk: int) -> HttpResponse:
+    ...
+
+
+def my_properties(request: HttpRequest) -> HttpResponse:
+    ...
+
+
+def property_create(request: HttpRequest) -> HttpResponse:
+    ...
+
+
+def property_edit(request: HttpRequest) -> HttpResponse:
+    ...
+
+
+def deal_request_create(request: HttpRequest, property_pk: int) -> HttpResponse:
+    ...
+
+
+
+
+
+
