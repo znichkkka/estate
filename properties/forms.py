@@ -12,3 +12,18 @@ class PropertyFilterForm(forms.Form):
     )
 
 
+class PropertyForm(forms.ModelForm):
+    class Meta:
+        model = Property
+        fields = [
+            'title', 'description', 'property_type', 'deal_type',
+            'city', 'address', 'rooms', 'area', 'price', 'photo',
+        ]
+        widgets = {'description': forms.Textarea(attrs={'rows': 4})}
+
+
+class DealRequestForm(forms.ModelForm):
+    class Meta:
+        model = DealRequest
+        fields = ['phone', 'message']
+        widgets = {'message': forms.Textarea(attrs={'rows': 4})}
