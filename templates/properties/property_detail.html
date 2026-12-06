@@ -16,5 +16,15 @@
         <dt>Владелец</dt><dd>{{ object.owner.username }}</dd>
     </dl>
     <p class='description'>{{ object.description }}</p>
+    {% if user.is_authenticated and user.pk == object.owner_id %}
+        <p>
+            <a href='{% url 'properties:edit' pk=object.pk %}'>Редактировать</a>
+            <a href='{% url 'properties:delete' pk=object.pk %}'>Удалить</a>
+        </p>
+    {% elif user.profile and user.profile.role == 'seeker' %}
+        <p><a href='{% url 'properties:request' pk=object.pk %}'>Оставить заявку</a></p>
+    {% elif not user.is_authenticated %}
+        <p><a href='{% url 'accounts:login' %}'>Войдите</a> как соискатель, чтобы оставить заявку.</p>
+    {% endif %}
     <p><a href='{% url 'properties:list' %}'>Вернуться в каталог</a></p>
 {% endblock %}

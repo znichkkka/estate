@@ -76,7 +76,7 @@ def property_delete(request: HttpRequest, pk: int) -> HttpResponse:
     property: Property = get_object_or_404(Property, pk=pk, owner=request.user)
     if request.method == 'POST':
         property.delete()
-        redirect('properties:mine')
+        return redirect('properties:mine')
     return render(request, 'properties/property_confirm_delete.html', context={'object':property})
 
 
@@ -84,7 +84,8 @@ def property_delete(request: HttpRequest, pk: int) -> HttpResponse:
 def deal_request_create(request: HttpRequest, pk: int) -> HttpResponse:
     property: Property = get_object_or_404(Property, pk=pk)
     if not Profile.objects.filter(user=request.user, role=Profile.SEEKER).exists():
-        return HttpResponseForbidden('Отправлять заявки может только соискатель')
+        messages.warning(request, 'Отправлять заявки может только соискатель')
+        return redirect(property.get_absolute_url)
 
     form = DealRequestForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
