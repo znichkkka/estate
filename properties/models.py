@@ -74,5 +74,8 @@ class DealRequest(models.Model):
         verbose_name = 'Заявка на сделку'
         verbose_name_plural = 'Заявки на сделку'
 
+    def get_absolute_url(self):
+        return reverse('properties:detail', kwargs={'pk': self.property.pk})
+
     def __str__(self) -> str:
         return f'{self.applicant.username}: {self.property.title}'

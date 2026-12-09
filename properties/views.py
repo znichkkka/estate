@@ -1,109 +1,102 @@
-from django.db.models import QuerySet, Model
-from django.core.paginator import Paginator
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required
-from django.http import HttpRequest, HttpResponse, HttpResponseForbidden
-from django.shortcuts import get_object_or_404, render, redirect
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse_lazy
+from django.views.generic import ListView, DetailView, UpdateView, DeleteView, CreateView
 
 from accounts.models import Profile
 from .forms import PropertyFilterForm, PropertyForm, DealRequestForm
 from .models import Property, DealRequest
 
 
-def property_list(request: HttpRequest) -> HttpResponse:
-    properties: QuerySet[Property] = Property.objects.all()
-    form = PropertyFilterForm(request.GET)
-    if form.is_valid():
-        data = form.cleaned_data
+class PropertyListView(ListView):
+    model = Property
+    template_name = 'properties/property_list.html'
+    paginate_by = 3
+
+    def get_queryset(self):
+        properties = super().get_queryset()
+        self.filter_form = PropertyFilterForm(self.request.GET)
+        if not self.filter_form.is_valid():
+            return properties.none()
+
+        data = self.filter_form.cleaned_data
         if data['q']:
             properties = properties.filter(title__icontains=data['q'])
         if data['city']:
             properties = properties.filter(city=data['city'])
         if data['deal_type']:
             properties = properties.filter(deal_type=data['deal_type'])
-    else:
-        properties = properties.none()
+        return properties
 
-    page_obj = Paginator(properties, 3).get_page(request.GET.get('page'))
+    def paginate_queryset(self, queryset, page_size):
+        paginator = self.get_paginator(queryset, page_size)
+        page = paginator.get_page(self.request.GET.get(self.page_kwarg))
+        return paginator, page, page.object_list, page.has_other_pages()
 
-    return render(
-        request,
-        'properties/property_list.html',
-        context={'form': form, 'object_list': page_obj.object_list, 'page_obj': page_obj}
-    )
-
-
-def property_detail(request: HttpRequest, pk: int) -> HttpResponse:
-    property: Property = get_object_or_404(Property, pk=pk)
-    return render(request, 'properties/property_detail.html', context={'object': property})
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(form=self.filter_form, **kwargs)
 
 
-@login_required
-def my_properties(request: HttpRequest) -> HttpResponse:
-    properties: QuerySet[Property] = Property.objects.filter(owner=request.user)
-    return render(request, 'properties/my_properties.html', context={'objects_list': properties})
+class PropertyDetailView(DetailView):
+    model = Property
+    template_name = 'properties/property_detail.html'
 
 
-@login_required
-def property_create(request: HttpRequest) -> HttpResponse:
-    if not Profile.objects.filter(user=request.user, role=Profile.OWNER).exists():
-        return HttpResponseForbidden('Добавлять объекты недвижимости может только владелец')
+class OwnedPropertyMixin(LoginRequiredMixin):
+    model = Property
 
-    form = PropertyForm(request.POST or None, request.FILES or None)
-    if request.method == 'POST' and form.is_valid():
+    def get_queryset(self):
+        return super().get_queryset().filter(owner=self.request.user)
+
+
+class MyPropertiesView(OwnedPropertyMixin, ListView):
+    template_name = 'properties/my_properties.html'
+
+
+class PropertyCreateView(LoginRequiredMixin, CreateView):
+    model = Property
+    form_class = PropertyForm
+    template_name = 'properties/property_form.html'
+
+    def form_valid(self, form):
         property = form.save(commit=False)
-        property.owner = request.user
-        property.save()
-        return redirect(property)
-
-    return render(request, 'properties/property_form.html', context={'form': form})
+        property.owner = self.request.user
+        return super().form_valid(form)
 
 
-@login_required
-def property_edit(request: HttpRequest, pk: int) -> HttpResponse:
-    property: Property = get_object_or_404(Property, pk=pk, owner=request.user)
-    form = PropertyForm(request.POST or None, request.FILES or None, instance=property)
-
-    if request.method == 'POST' and form.is_valid():
-        form.save()
-        return redirect(property)
-
-    return render(request, 'properties/property_form.html', context={'form': form, 'object':property})
+class PropertyUpdateView(OwnedPropertyMixin, UpdateView):
+    form_class = PropertyForm
+    template_name = 'properties/property_form.html'
+    http_method_names = ['get', 'post', 'head', 'options']
 
 
-@login_required
-def property_delete(request: HttpRequest, pk: int) -> HttpResponse:
-    property: Property = get_object_or_404(Property, pk=pk, owner=request.user)
-    if request.method == 'POST':
-        property.delete()
-        return redirect('properties:mine')
-    return render(request, 'properties/property_confirm_delete.html', context={'object':property})
+class PropertyDeleteView(OwnedPropertyMixin, DeleteView):
+    template_name = 'properties/property_confirm_delete.html'
+    success_url = reverse_lazy('properties:mine')
+    http_method_names = ['get', 'post', 'head', 'options']
 
 
-@login_required
-def deal_request_create(request: HttpRequest, pk: int) -> HttpResponse:
-    property: Property = get_object_or_404(Property, pk=pk)
-    if not Profile.objects.filter(user=request.user, role=Profile.SEEKER).exists():
-        messages.warning(request, 'Отправлять заявки может только соискатель')
-        return redirect(property.get_absolute_url)
+class DealRequestCreateView(LoginRequiredMixin, CreateView):
+    model = DealRequest
+    form_class = DealRequestForm
+    template_name = 'properties/deal_request_form.html'
 
-    form = DealRequestForm(request.POST or None)
-    if request.method == 'POST' and form.is_valid():
-        deal_requesst: DealRequest = form.save(commit=False)
-        deal_requesst.property = property
-        deal_requesst.applicant = request.user
-        deal_requesst.save()
-        messages.success(request, 'Заявка отправлена. С вами свяжутся по указанному телефону')
-        return redirect(property)
+    def dispatch(self, request, *args, **kwargs):
+        self.property = get_object_or_404(Property, pk=self.kwargs['pk'])
+        if not Profile.objects.filter(user=request.user, role=Profile.SEEKER).exists():
+            messages.warning(request, 'Отправлять заявки может только соискатель')
+            return redirect(self.property.get_absolute_url)
+        return super().dispatch(request, *args, **kwargs)
 
-    return render(
-        request,
-        'properties/deal_request_form.html',
-        context={'form': form, 'property': property}
-    )
+    def form_valid(self, form):
+        deal_request = form.save(commit=False)
+        deal_request.property = self.property
+        deal_request.applicant = self.request.user
+        messages.success(self.request, 'Заявка отправлена. С вами свяжутся по указанному телефону')
+        return super().form_valid(form)
 
-
-
-
-
-
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['property'] = self.property
+        return context
